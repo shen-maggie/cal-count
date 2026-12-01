@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '31';
+const APP_VERSION = '32';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -258,7 +258,7 @@ async function addFoods(items, meal, date = dayKey()) {
     if (ok === false) return false;
     if (ok === true) endFast();
   }
-  for (const it of items) S.foods.push({ id: uid(), ts: Date.now(), date, meal, name: it.name || 'Food', kcal: Math.round(+it.kcal || 0), protein: +it.protein || 0, carbs: +it.carbs || 0, fat: +it.fat || 0, source: it.source || 'manual' });
+  for (const it of items) S.foods.push({ id: uid(), ts: Date.now(), date, meal, name: it.name || 'Food', kcal: Math.round(+it.kcal || 0), protein: +it.protein || 0, carbs: +it.carbs || 0, fat: +it.fat || 0, servings: +it.servings || 1, source: it.source || 'manual' });
   save(); closeSheet(); toast(`Logged ${sumKcal(items)} kcal to ${mealLabel(meal)}`); render();
   // After the last meal of the day, offer to start the fast.
   if (!activeFast() && date === dayKey() && meal === lastMainMeal()) {
@@ -297,15 +297,17 @@ const weekDays = wk => Array.from({ length: 7 }, (_, i) => addDays(wk, i));
 function weekBudgetInfo(key = dayKey()) {
   const wk = weekId(key), days = weekDays(wk), budget = weekBudget();
   const total = sumKcal(S.foods.filter(f => days.includes(f.date)));
-  const before = sumKcal(S.foods.filter(f => days.includes(f.date) && f.date < key));
-  const daysLeft = days.filter(d => d >= key).length;
-  return { wk, budget, total, left: budget - total, perDay: Math.max(0, Math.round((budget - before) / daysLeft)), daysLeft };
+  // Once today's fast has started, today's eating is done: spread what's left over the remaining days only
+  const af = activeFast(), doneToday = key === dayKey() && af && dayKey(af.start) === key;
+  const before = sumKcal(S.foods.filter(f => days.includes(f.date) && (doneToday ? f.date <= key : f.date < key)));
+  const daysLeft = days.filter(d => doneToday ? d > key : d >= key).length;
+  return { wk, budget, total, left: budget - total, perDay: daysLeft ? Math.max(0, Math.round((budget - before) / daysLeft)) : 0, daysLeft, doneToday };
 }
 function weekBudgetHTML(key = dayKey()) {
   const w = weekBudgetInfo(key);
   return `<div class="row between small" style="margin-top:12px"><span>This week: <b>${w.total.toLocaleString()}</b> / ${w.budget.toLocaleString()}</span><span class="muted">${w.left >= 0 ? w.left.toLocaleString() + ' left' : (-w.left).toLocaleString() + ' over'}</span></div>
     <div class="bar ${w.total > w.budget ? 'over' : ''}" style="margin-top:6px;height:6px"><div style="width:${Math.min(100, w.total / w.budget * 100)}%;background:var(--accent2)"></div></div>
-    ${w.daysLeft > 1 && w.left > 0 ? `<div class="small muted" style="margin-top:6px">To stay on budget: about ${w.perDay.toLocaleString()} kcal/day for the ${w.daysLeft} days left (incl. today)</div>` : ''}`;
+    ${(w.doneToday ? w.daysLeft >= 1 : w.daysLeft > 1) && w.left > 0 ? `<div class="small muted" style="margin-top:6px">To stay on budget: about ${w.perDay.toLocaleString()} kcal/day for the ${w.daysLeft === 1 ? 'last day' : `${w.daysLeft} days left`}${w.doneToday ? ' after today' : ' (incl. today)'}</div>` : ''}`;
 }
 function weekStats(wk) {
   const days = weekDays(wk), t0 = atHM(wk, '00:00'), t1 = atHM(addDays(wk, 7), '00:00'), now = Date.now();
@@ -712,10 +714,16 @@ function drawLibraryPick(el, state) {
     const ings = S.ingredients.filter(i => !i.common && i.name.toLowerCase().includes(q)).map(i => { const c = calcAttrs(i.unitSize, i.kcalPerUnit, i.unitSize, i.unit); return `<li><span class="name">🥕 ${esc(i.name)}<br><span class="small muted">${i.kcalPerUnit} kcal / ${i.unitSize} ${esc(i.unit)}</span>${c.out}</span><input type="number" inputmode="decimal" value="${i.unitSize}" style="width:70px" data-i="${i.id}" ${c.attrs}><span class="small muted">${esc(i.unit)}</span><button class="btn small primary" data-addi="${i.id}">Add</button></li>`; });
     const commons = searchCommon(q).map(f => { const c = calcAttrs(f.srvG, f.kcal, 100, 'g'); return `<li><span class="name">${esc(f.name)}<br><span class="small muted">${f.kcal} kcal/100 g · ${esc(f.srvLabel)} = ${f.srvG} g</span>${c.out}</span><input type="number" inputmode="decimal" value="${f.srvG}" style="width:70px" data-c="${f.i}" ${c.attrs}><span class="small muted">g</span><button class="btn small primary" data-addc="${f.i}">Add</button></li>`; });
     const rests = searchRestaurants(q).map(r => { const c = calcAttrs(1, r.kcal, 1, '×'); return `<li><span class="name">🍔 ${esc(r.item)}<br><span class="small muted">${esc(r.chain)} · ${r.kcal} kcal / ${esc(r.srv)}</span>${c.out}</span><input type="number" inputmode="decimal" value="1" step="0.5" style="width:60px" data-rq="${r.i}" ${c.attrs}><span class="small muted">×</span><button class="btn small primary" data-addrf="${r.i}">Add</button></li>`; });
+    const recent = !q ? recentFoods().map((f, n) => { const per = (+f.kcal || 0) / (+f.servings || 1), c = calcAttrs(1, per, 1, '×'); return `<li><span class="name">🕘 ${esc(f.name)}<br><span class="small muted">${Math.round(per)} kcal per serving</span>${c.out}</span><input type="number" inputmode="decimal" value="1" step="0.5" style="width:60px" data-recq="${n}" ${c.attrs}><span class="small muted">×</span><button class="btn small primary" data-recadd="${n}">Add</button></li>`; }) : [];
     const chips = !q ? `<li style="display:block;border:0"><div class="small muted" style="margin-bottom:6px">Restaurants</div><div class="chips">${RF_CHAINS.map(c => `<button class="chip" data-chain="${esc(c)}">${esc(c)}</button>`).join('')}</div></li>` : '';
     const usda = q ? `<li style="display:block;border:0;padding-top:12px"><button class="btn" id="usdaBtn">🔎 Search USDA for “${esc(q)}”</button><ul class="list" id="usdaOut"></ul></li>` : '';
     const ask = q && aiKey() ? `<li style="display:block;border:0;padding-top:12px"><button class="btn blue" id="askAI">✨ Look up “${esc(q)}” with AI</button><div id="askOut"></div></li>` : '';
-    list.innerHTML = (recs.concat(ings, commons, rests).join('') || `<li class="muted">${q ? `No matches in your foods.${aiKey() ? ' Try the AI lookup below, or Quick add.' : ' Try Quick add, or add an AI key in Settings to look up any food.'}` : 'Type to search your foods, restaurant menus and common foods.'}</li>`) + chips + usda + ask;
+    list.innerHTML = (recs.concat(ings, commons, rests).join('') || `<li class="muted">${q ? `No matches in your foods.${aiKey() ? ' Try the AI lookup below, or Quick add.' : ' Try Quick add, or add an AI key in Settings to look up any food.'}` : 'Type to search your foods, restaurant menus and common foods.'}</li>`) + (recent.length ? `<li style="display:block;border:0;padding-bottom:0"><div class="small muted">Recent</div></li>${recent.join('')}` : '') + chips + usda + ask;
+    if (!q) { const rf = recentFoods(); list.querySelectorAll('[data-recadd]').forEach(b => b.onclick = () => {
+      const f = rf[+b.dataset.recadd], x = +list.querySelector(`[data-recq="${b.dataset.recadd}"]`).value || 1, base = +f.servings || 1;
+      const sc = v => v === '' || v == null ? '' : Math.round(+v / base * x * 10) / 10;
+      addFoods([{ name: f.name, kcal: Math.round((+f.kcal || 0) / base * x), protein: sc(f.protein), carbs: sc(f.carbs), fat: sc(f.fat), servings: x, source: f.source }], state.meal, state.date);
+    }); }
     if (usda) document.getElementById('usdaBtn').onclick = () => showUsdaResults(document.getElementById('usdaOut'), q, state);
     list.querySelectorAll('[data-chain]').forEach(b => b.onclick = () => { const inp = document.getElementById('libSearch'); inp.value = b.dataset.chain; draw(inp.value); });
     list.querySelectorAll('[data-addrf]').forEach(b => b.onclick = () => { const r = RF[+b.dataset.addrf]; const n = +list.querySelector(`[data-rq="${r.i}"]`).value || 1; addFoods([{ name: `${r.chain} ${r.item}${n !== 1 ? ` (×${n})` : ''}`, kcal: r.kcal * n, protein: r.p * n, carbs: r.c * n, fat: r.f * n, source: 'restaurant' }], state.meal, state.date); });
@@ -1058,13 +1066,58 @@ function renderFood() {
       ${weekBudgetHTML(foodDay)}</div>
     ${meals.map(m => { const mi = items.filter(f => f.meal === m.id); return `
       <div class="card"><div class="row between"><h3>${m.label}</h3><span class="muted">${sumKcal(mi)} kcal</span></div>
-        <ul class="list">${mi.map(f => `<li><span class="name">${f.source === 'ai' ? '📷 ' : ''}${esc(f.name)}</span><span class="kcal">${f.kcal}</span><button class="icon" data-delf="${f.id}">✕</button></li>`).join('')}</ul>
+        <ul class="list">${mi.map(f => `<li class="tap" data-edf="${f.id}"><span class="name">${f.source === 'ai' ? '📷 ' : ''}${esc(f.name)}${(f.servings || 1) !== 1 ? ` <span class="pill" style="padding:1px 8px;font-size:12px">×${f.servings}</span>` : ''}</span><span class="kcal">${Math.round(f.kcal)}</span><span class="menu-chev-sm">✎</span></li>`).join('')}</ul>
         <button class="link" data-add="${m.id}">+ Add food</button></div>`; }).join('')}
     ${enabledMeals().length < MEALS.length ? `<p class="small muted center">Some meals are hidden. Turn them back on in Settings.</p>` : ''}`;
   document.getElementById('prevDay').onclick = () => { foodDay = addDays(foodDay, -1); render(); };
   document.getElementById('nextDay').onclick = () => { if (foodDay < dayKey()) { foodDay = addDays(foodDay, 1); render(); } };
   view.querySelectorAll('[data-add]').forEach(b => b.onclick = () => openLogSheet(b.dataset.add, 'quick', foodDay));
-  view.querySelectorAll('[data-delf]').forEach(b => b.onclick = () => { S.foods = S.foods.filter(f => f.id !== b.dataset.delf); save(); render(); });
+  view.querySelectorAll('[data-edf]').forEach(li => li.onclick = () => editFoodSheet(S.foods.find(f => f.id === li.dataset.edf)));
+}
+
+// ---------- Edit a logged food (amount, servings, meal) ----------
+const SERVING_CHIPS = [0.5, 1, 1.5, 2, 3];
+function editFoodSheet(f) {
+  if (!f) return;
+  const srv0 = +f.servings || 1;
+  const per = { kcal: (+f.kcal || 0) / srv0, protein: f.protein !== '' && f.protein != null ? (+f.protein || 0) / srv0 : null, carbs: f.carbs !== '' && f.carbs != null ? (+f.carbs || 0) / srv0 : null, fat: f.fat !== '' && f.fat != null ? (+f.fat || 0) / srv0 : null };
+  let srv = srv0;
+  const r1 = n => Math.round(n * 10) / 10;
+  openSheet(`<div class="row between"><h2>Edit food</h2><button class="icon" id="x">✕</button></div>
+    <label style="margin-top:0">Name</label><input id="eName" value="${esc(f.name)}">
+    <label>Calories per serving</label><input id="eKcal" type="number" inputmode="decimal" value="${r1(per.kcal)}">
+    <label>Servings</label>
+    <div class="chips" id="eChips">${SERVING_CHIPS.map(v => `<button class="chip" data-srv="${v}">${v}×</button>`).join('')}</div>
+    <input id="eSrv" type="number" inputmode="decimal" step="0.25" value="${srv}" style="margin-top:8px">
+    <p class="center" style="margin:12px 0 2px"><span class="big-num" id="eTot" style="font-size:30px"></span> <span class="muted">kcal</span></p>
+    <p class="calc center" id="eMath" style="margin:0"></p>
+    <details style="margin-top:8px" ${S.settings.trackMacros ? 'open' : ''}><summary class="small muted">Macros per serving (optional)</summary>
+      <div class="row">${MACROS.map(([k, l]) => `<div class="grow"><label>${l} g</label><input type="number" inputmode="decimal" data-em="${k}" value="${per[k] == null ? '' : r1(per[k])}"></div>`).join('')}</div></details>
+    <label>Meal</label><select id="eMeal">${MEALS.filter(m => S.settings.meals[m.id] || m.id === f.meal).map(m => `<option value="${m.id}" ${m.id === f.meal ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+    <div class="btn-grid" style="margin-top:14px"><button class="btn danger" id="eDel">Delete</button><button class="btn primary" id="eSave">Save</button></div>`);
+  const $ = id => document.getElementById(id);
+  const upd = () => {
+    srv = Math.max(0, +$('eSrv').value || 0); const k = +$('eKcal').value || 0;
+    $('eTot').textContent = Math.round(k * srv).toLocaleString();
+    $('eMath').textContent = calcText(srv, k, 1, 'srv');
+    sheetBody.querySelectorAll('[data-srv]').forEach(c => c.classList.toggle('active', +c.dataset.srv === srv));
+  };
+  sheetBody.querySelectorAll('[data-srv]').forEach(c => c.onclick = () => { $('eSrv').value = c.dataset.srv; upd(); });
+  $('eSrv').oninput = $('eKcal').oninput = upd; upd();
+  $('x').onclick = closeSheet;
+  $('eDel').onclick = () => { S.foods = S.foods.filter(x => x.id !== f.id); save(); closeSheet(); toast('Deleted'); render(); };
+  $('eSave').onclick = () => {
+    if (!srv) return toast('Servings must be more than 0');
+    const mac = k => { const v = sheetBody.querySelector(`[data-em="${k}"]`).value; return v === '' ? '' : Math.round(+v * srv * 10) / 10; };
+    Object.assign(f, { name: $('eName').value.trim() || f.name, kcal: Math.round((+$('eKcal').value || 0) * srv), servings: srv, meal: $('eMeal').value, protein: mac('protein'), carbs: mac('carbs'), fat: mac('fat') });
+    save(); closeSheet(); toast('Updated'); render();
+  };
+}
+// Foods logged before, newest first, one per name (for quick re-logging)
+function recentFoods(n = 8) {
+  const seen = new Set(), out = [];
+  for (const f of [...S.foods].sort((a, b) => (b.ts || 0) - (a.ts || 0))) { const k = f.name.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(f); if (out.length >= n) break; }
+  return out;
 }
 
 // ---------- Weight tab ----------
