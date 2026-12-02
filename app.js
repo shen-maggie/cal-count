@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '32';
+const APP_VERSION = '33';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -418,8 +418,63 @@ function ringSVG(pct, color, id = 'ringArc') {
 function streakHTML() {
   const { streak, frozen, todayDone } = computeStreak();
   const fz = frozen.length ? ` <span class="pill amber" title="Frozen: ${frozen.map(fmtDay).join(', ')}">🧊 ${frozen.length} freeze${frozen.length > 1 ? 's' : ''}</span>` : '';
-  return `<div class="streak">🔥 <b>${streak}</b> day${streak === 1 ? '' : 's'} streak ${todayDone ? '<span class="pill green">today ✓</span>' : ''}${fz}</div>`;
+  return `<div class="streak tap" id="streakTap" role="button">🔥 <b>${streak}</b> day${streak === 1 ? '' : 's'} streak ${todayDone ? '<span class="pill green">today ✓</span>' : ''}${fz} <span class="cal-hint">📅</span></div>`;
 }
+// ---------- Fasting calendar (tap the streak) ----------
+document.addEventListener('click', e => { if (e.target.closest('#streakTap')) openFastCalendar(); });
+let calMonth = null; // 'YYYY-MM'
+function fastCalendarData() {
+  const hrs = f => ((f.end || Date.now()) - f.start) / 3.6e6;
+  const byDay = {};
+  for (const f of S.fasts) { const k = dayKey(f.end || Date.now()); (byDay[k] ||= []).push(f); }
+  // Freeze days that bridged a streak at some point, and the days in each streak run
+  const frozen = new Set(), inStreak = new Set();
+  for (const d of goalDays()) { const r = computeStreak(d); r.frozen.forEach(x => frozen.add(x)); }
+  const goal = goalDays();
+  for (const d of goal) inStreak.add(d);
+  frozen.forEach(d => inStreak.add(d));
+  return { byDay, frozen, goal, hrs };
+}
+function openFastCalendar(month) {
+  calMonth = month || calMonth || dayKey().slice(0, 7);
+  const { byDay, frozen, goal, hrs } = fastCalendarData();
+  const [y, m] = calMonth.split('-').map(Number);
+  const first = new Date(y, m - 1, 1), daysIn = new Date(y, m, 0).getDate();
+  const lead = (first.getDay() - S.settings.weekStart + 7) % 7, today = dayKey();
+  const key = d => `${calMonth}-${String(d).padStart(2, '0')}`;
+  const names = [0, 1, 2, 3, 4, 5, 6].map(i => DAY_NAMES[(i + S.settings.weekStart) % 7].slice(0, 2));
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += '<div></div>';
+  for (let d = 1; d <= daysIn; d++) {
+    const k = key(d), fs = byDay[k] || [], best = fs.reduce((b, f) => !b || hrs(f) > hrs(b) ? f : b, null);
+    const hit = goal.has(k), fz = frozen.has(k), active = fs.some(f => !f.end), off = !plannedFast(k) && !fs.length;
+    const cls = ['cal-d', hit ? 'hit' : active ? 'live' : best ? 'short' : '', fz ? 'frz' : '', k === today ? 'today' : '', k > today ? 'future' : '', off && k <= today ? 'off' : ''].join(' ');
+    const sub = best ? `${Math.floor(hrs(best))}h${active ? '…' : ''}` : fz ? '🧊' : off && k <= today ? '–' : '';
+    cells += `<button class="${cls}" data-cd="${k}"><span class="n">${d}</span><span class="h">${sub}</span></button>`;
+  }
+  const monthFasts = S.fasts.filter(f => f.end && dayKey(f.end).startsWith(calMonth));
+  const done = monthFasts.filter(f => hrs(f) >= f.goalH).length;
+  const avg = monthFasts.length ? monthFasts.reduce((a, f) => a + hrs(f), 0) / monthFasts.length : 0;
+  const nextM = new Date(y, m, 1), prevM = new Date(y, m - 2, 1), ym = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  openSheet(`<div class="row between"><h2>Fasting calendar</h2><button class="icon" id="x">✕</button></div>
+    <div class="row between" style="margin-bottom:8px"><button class="icon" id="calPrev">‹</button><b>${first.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b><button class="icon" id="calNext" ${ym(nextM) > today.slice(0, 7) ? 'disabled style="opacity:.3"' : ''}>›</button></div>
+    <div class="cal-grid cal-head">${names.map(n => `<div>${n}</div>`).join('')}</div>
+    <div class="cal-grid">${cells}</div>
+    <div class="cal-legend small muted"><span><i class="sw hit"></i>Goal met</span><span><i class="sw short"></i>Ended early</span><span><i class="sw live"></i>In progress</span><span>🧊 Streak freeze</span><span>– Rest day</span></div>
+    <p class="small muted" style="margin:6px 0 0">${monthFasts.length ? `${done} of ${monthFasts.length} fasts hit their goal this month · average ${avg.toFixed(1)}h` : 'No fasts this month.'}</p>
+    <div id="calDay"></div>`);
+  document.getElementById('x').onclick = closeSheet;
+  document.getElementById('calPrev').onclick = () => openFastCalendar(ym(prevM));
+  document.getElementById('calNext').onclick = () => { if (ym(nextM) <= today.slice(0, 7)) openFastCalendar(ym(nextM)); };
+  sheetBody.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => {
+    sheetBody.querySelectorAll('.cal-d.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel');
+    const k = b.dataset.cd, fs = (byDay[k] || []).sort((a, c) => a.start - c.start), out = document.getElementById('calDay');
+    out.innerHTML = `<div class="card stat" style="margin:12px 0 0"><b>${fmtDay(k)}</b>
+      ${fs.length ? fs.map(f => `<div class="row between small" style="margin-top:6px"><span>${fmtTime(f.start)} ${dayKey(f.start) !== k ? fmtDay(dayKey(f.start)).split(',')[0] : ''} → ${f.end ? fmtTime(f.end) : 'now'}</span><b>${fmtDur((f.end || Date.now()) - f.start, false)} <span class="muted">/ ${f.goalH}h</span> ${hrs(f) >= f.goalH ? '✅' : f.end ? '⏹' : '⏳'}</b></div>`).join('')
+        : `<div class="small muted" style="margin-top:6px">${frozen.has(k) ? '🧊 Missed, but a streak freeze kept your streak going.' : !plannedFast(k) ? 'Rest day on your schedule. It doesn\'t affect your streak.' : k > today ? 'Still to come.' : 'No fast logged.'}</div>`}</div>`;
+  });
+}
+
 function renderHome() {
   const f = activeFast(), st = S.settings;
   const todayK = sumKcal(foodsOn(dayKey()));
