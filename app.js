@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '34';
+const APP_VERSION = '35';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -365,9 +365,10 @@ function render() {
   applyAutoGoal();
   checkTrophies();
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  const titles = { home: activeFast() ? 'Fasting' : 'Eating window', food: 'Food log', weight: 'Weight', library: 'Ingredients & recipes', settings: 'Settings' };
+  if (tab !== 'calendar') calInPage = false;
+  const titles = { calendar: 'Calendar', home: activeFast() ? 'Fasting' : 'Eating window', food: 'Food log', weight: 'Weight', library: 'Ingredients & recipes', settings: 'Settings' };
   document.getElementById('pageTitle').textContent = tab === 'settings' && settingsSec ? SETTINGS_SECS[settingsSec].label : titles[tab];
-  ({ home: renderHome, food: renderFood, weight: renderWeight, library: renderLibrary, settings: renderSettings })[tab]();
+  ({ calendar: renderCalendar, home: renderHome, food: renderFood, weight: renderWeight, library: renderLibrary, settings: renderSettings })[tab]();
 }
 
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), 2600); }
@@ -421,7 +422,7 @@ function streakHTML() {
   return `<div class="streak tap" id="streakTap" role="button">🔥 <b>${streak}</b> day${streak === 1 ? '' : 's'} streak ${todayDone ? '<span class="pill green">today ✓</span>' : ''}${fz} <span class="cal-hint">📅</span></div>`;
 }
 // ---------- Fasting calendar (tap the streak) ----------
-document.addEventListener('click', e => { if (e.target.closest('#streakTap')) openFastCalendar(null, 'fast'); });
+document.addEventListener('click', e => { if (e.target.closest('#streakTap')) { calInPage = false; openFastCalendar(null, 'fast'); } });
 let calMonth = null, calMode = 'fast'; // 'YYYY-MM', 'fast' | 'cal'
 function fastCalendarData() {
   const hrs = f => ((f.end || Date.now()) - f.start) / 3.6e6;
@@ -435,6 +436,14 @@ function fastCalendarData() {
   frozen.forEach(d => inStreak.add(d));
   return { byDay, frozen, goal, hrs };
 }
+// The calendar shows as a pop-up (from the streak or Food tab) or as its own tab
+let calInPage = false;
+const calRoot = () => calInPage ? view : sheetBody;
+function calShow(html) {
+  if (calInPage) { view.innerHTML = `<div class="card">${html}</div>`; return; }
+  openSheet(`<div class="row between"><h2>Calendar</h2><button class="icon" id="x">✕</button></div>` + html);
+}
+function renderCalendar() { setTick(null); calInPage = true; openFastCalendar(calMonth, calMode); }
 function openFastCalendar(month, mode) {
   calMonth = month || calMonth || dayKey().slice(0, 7);
   if (mode) calMode = mode;
@@ -458,7 +467,7 @@ function openFastCalendar(month, mode) {
   const done = monthFasts.filter(f => hrs(f) >= f.goalH).length;
   const avg = monthFasts.length ? monthFasts.reduce((a, f) => a + hrs(f), 0) / monthFasts.length : 0;
   const nextM = new Date(y, m, 1), prevM = new Date(y, m - 2, 1), ym = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  openSheet(`<div class="row between"><h2>Calendar</h2><button class="icon" id="x">✕</button></div>${calModeSeg()}
+  calShow(`${calModeSeg()}
     <div class="row between" style="margin-bottom:8px"><button class="icon" id="calPrev">‹</button><b>${first.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b><button class="icon" id="calNext" ${ym(nextM) > today.slice(0, 7) ? 'disabled style="opacity:.3"' : ''}>›</button></div>
     <div class="cal-grid cal-head">${names.map(n => `<div>${n}</div>`).join('')}</div>
     <div class="cal-grid">${cells}</div>
@@ -468,8 +477,8 @@ function openFastCalendar(month, mode) {
   bindCalChrome(ym(prevM), ym(nextM));
   document.getElementById('calPrev').onclick = () => openFastCalendar(ym(prevM));
   document.getElementById('calNext').onclick = () => { if (ym(nextM) <= today.slice(0, 7)) openFastCalendar(ym(nextM)); };
-  sheetBody.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => {
-    sheetBody.querySelectorAll('.cal-d.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel');
+  calRoot().querySelectorAll('[data-cd]').forEach(b => b.onclick = () => {
+    calRoot().querySelectorAll('.cal-d.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel');
     const k = b.dataset.cd, fs = (byDay[k] || []).sort((a, c) => a.start - c.start), out = document.getElementById('calDay');
     out.innerHTML = `<div class="card stat" style="margin:12px 0 0"><b>${fmtDay(k)}</b>
       ${fs.length ? fs.map(f => `<div class="row between small" style="margin-top:6px"><span>${fmtTime(f.start)} ${dayKey(f.start) !== k ? fmtDay(dayKey(f.start)).split(',')[0] : ''} → ${f.end ? fmtTime(f.end) : 'now'}</span><b>${fmtDur((f.end || Date.now()) - f.start, false)} <span class="muted">/ ${f.goalH}h</span> ${hrs(f) >= f.goalH ? '✅' : f.end ? '⏹' : '⏳'}</b></div>`).join('')
@@ -479,8 +488,8 @@ function openFastCalendar(month, mode) {
 
 const calModeSeg = () => `<div class="seg" style="margin-bottom:10px">${[['fast', '⏱ Fasting'], ['cal', '🍽 Calories']].map(([k, l]) => `<button data-calmode="${k}" class="${calMode === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
 function bindCalChrome() {
-  document.getElementById('x').onclick = closeSheet;
-  sheetBody.querySelectorAll('[data-calmode]').forEach(b => b.onclick = () => openFastCalendar(calMonth, b.dataset.calmode));
+  const x = document.getElementById('x'); if (x) x.onclick = closeSheet;
+  calRoot().querySelectorAll('[data-calmode]').forEach(b => b.onclick = () => openFastCalendar(calMonth, b.dataset.calmode));
 }
 function openCalorieCalendar() {
   const [y, m] = calMonth.split('-').map(Number);
@@ -498,7 +507,7 @@ function openCalorieCalendar() {
   }
   const under = logged.filter(t => t <= goal).length, avg = logged.length ? Math.round(logged.reduce((a, b) => a + b, 0) / logged.length) : 0;
   const nextM = new Date(y, m, 1), prevM = new Date(y, m - 2, 1), ym = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  openSheet(`<div class="row between"><h2>Calendar</h2><button class="icon" id="x">✕</button></div>${calModeSeg()}
+  calShow(`${calModeSeg()}
     <div class="row between" style="margin-bottom:8px"><button class="icon" id="calPrev">‹</button><b>${first.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b><button class="icon" id="calNext" ${ym(nextM) > today.slice(0, 7) ? 'disabled style="opacity:.3"' : ''}>›</button></div>
     <div class="cal-grid cal-head">${names.map(n => `<div>${n}</div>`).join('')}</div>
     <div class="cal-grid">${cells}</div>
@@ -508,15 +517,15 @@ function openCalorieCalendar() {
   bindCalChrome();
   document.getElementById('calPrev').onclick = () => openFastCalendar(ym(prevM));
   document.getElementById('calNext').onclick = () => { if (ym(nextM) <= today.slice(0, 7)) openFastCalendar(ym(nextM)); };
-  sheetBody.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => {
-    sheetBody.querySelectorAll('.cal-d.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel');
+  calRoot().querySelectorAll('[data-cd]').forEach(b => b.onclick = () => {
+    calRoot().querySelectorAll('.cal-d.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel');
     const k = b.dataset.cd, fs = foodsOn(k), tot = sumKcal(fs), mt = macroTotals(k), out = document.getElementById('calDay');
     out.innerHTML = `<div class="card stat" style="margin:12px 0 0"><div class="row between"><b>${fmtDay(k)}</b><b>${tot.toLocaleString()} kcal</b></div>
       ${fs.length ? `${MEALS.filter(ml => fs.some(f => f.meal === ml.id)).map(ml => `<div class="row between small" style="margin-top:4px"><span>${ml.label}</span><span class="muted">${sumKcal(fs.filter(f => f.meal === ml.id))} kcal</span></div>`).join('')}
         <div class="small muted" style="margin-top:6px">${tot <= goal ? `${(goal - tot).toLocaleString()} under goal` : `${(tot - goal).toLocaleString()} over goal`}${S.settings.trackMacros ? ` · P ${Math.round(mt.protein)} g · C ${Math.round(mt.carbs)} g · F ${Math.round(mt.fat)} g` : ''}</div>`
         : `<div class="small muted" style="margin-top:6px">${k > today ? 'Still to come.' : 'Nothing logged.'}</div>`}
       ${k <= today ? `<button class="btn small" id="calOpen" style="margin-top:10px;width:100%">Open in food log</button>` : ''}</div>`;
-    const o = document.getElementById('calOpen'); if (o) o.onclick = () => { foodDay = k; tab = 'food'; closeSheet(); render(); window.scrollTo(0, 0); };
+    const o = document.getElementById('calOpen'); if (o) o.onclick = () => { foodDay = k; tab = 'food'; if (!calInPage) closeSheet(); render(); window.scrollTo(0, 0); };
   });
 }
 
@@ -1170,7 +1179,7 @@ function renderFood() {
         <button class="link" data-add="${m.id}">+ Add food</button></div>`; }).join('')}
     ${enabledMeals().length < MEALS.length ? `<p class="small muted center">Some meals are hidden. Turn them back on in Settings.</p>` : ''}`;
   document.getElementById('prevDay').onclick = () => { foodDay = addDays(foodDay, -1); render(); };
-  document.getElementById('foodCal').onclick = () => openFastCalendar(foodDay.slice(0, 7), 'cal');
+  document.getElementById('foodCal').onclick = () => { calInPage = false; openFastCalendar(foodDay.slice(0, 7), 'cal'); };
   document.getElementById('nextDay').onclick = () => { if (foodDay < dayKey()) { foodDay = addDays(foodDay, 1); render(); } };
   view.querySelectorAll('[data-add]').forEach(b => b.onclick = () => openLogSheet(b.dataset.add, 'quick', foodDay));
   view.querySelectorAll('[data-edf]').forEach(li => li.onclick = () => editFoodSheet(S.foods.find(f => f.id === li.dataset.edf)));
