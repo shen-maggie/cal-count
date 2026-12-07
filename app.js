@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '35';
+const APP_VERSION = '36';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -364,7 +364,7 @@ document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => { tab
 function render() {
   applyAutoGoal();
   checkTrophies();
-  document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === (tab === 'library' ? 'settings' : tab)));
   if (tab !== 'calendar') calInPage = false;
   const titles = { calendar: 'Calendar', home: activeFast() ? 'Fasting' : 'Eating window', food: 'Food log', weight: 'Weight', library: 'Ingredients & recipes', settings: 'Settings' };
   document.getElementById('pageTitle').textContent = tab === 'settings' && settingsSec ? SETTINGS_SECS[settingsSec].label : titles[tab];
@@ -590,12 +590,14 @@ function renderHome() {
         <div class="meal-btns">${enabledMeals().map(m => `<button class="meal-btn" data-meal="${m.id}"><span class="ico">${mealIco[m.id]}</span>${m.label}<small>${sumKcal(foodsOn(dayKey()).filter(x => x.meal === m.id))} kcal</small></button>`).join('')}</div>
         <div class="btn-grid" style="margin-top:12px"><button class="btn blue" id="snapBtn">📷 Snap a photo</button><button class="btn blue" id="scanBtn">▥ Scan barcode</button>
           <button class="btn" id="quickBtn">⚡ Quick add</button><button class="btn" id="mineBtn">📖 My foods</button></div>
+        <div class="center" style="margin-top:6px"><button class="link" id="newRecipeBtn">＋ New recipe</button></div>
       </div>
       <button class="btn primary" id="startFast">🌙 Start ${st.fastHours}h fast</button>
       <div class="center" style="margin-top:6px"><button class="link" id="startEarlier">Started earlier?</button> · <button class="link" id="recapBtn">Weekly recap</button><br><button class="link" id="trophyBtn">🏆 Trophy case</button></div>`;
     if (last) { const tick = () => { const el = document.getElementById('tSince'); if (el) el.textContent = fmtDur(Date.now() - last.end, false); }; tick(); setTick(tick); } else setTick(null);
     view.querySelectorAll('.meal-btn').forEach(b => b.onclick = () => openLogSheet(b.dataset.meal, 'library'));
     document.getElementById('mineBtn').onclick = () => openLogSheet(guessMeal(), 'library');
+    document.getElementById('newRecipeBtn').onclick = () => recipeSheet(null, r => toast(`Saved "${r.name}". Find it in My foods to log it.`));
     document.getElementById('snapBtn').onclick = () => openLogSheet(guessMeal(), 'photo');
     document.getElementById('quickBtn').onclick = () => openLogSheet(guessMeal(), 'quick');
     document.getElementById('scanBtn').onclick = () => openLogSheet(guessMeal(), 'scan');
@@ -1356,10 +1358,11 @@ function drawChart(el, ws) {
 let libMode = 'recipes';
 function renderLibrary() {
   setTick(null);
-  view.innerHTML = `
+  view.innerHTML = `<button class="link back-link" id="libBack">‹ Settings</button>
     <div class="seg">${['recipes', 'ingredients'].map(m => `<button data-lm="${m}" class="${libMode === m ? 'active' : ''}">${m === 'recipes' ? 'Recipes' : 'Ingredients'}</button>`).join('')}</div>
     <div id="libBody"></div>`;
   view.querySelectorAll('[data-lm]').forEach(b => b.onclick = () => { libMode = b.dataset.lm; render(); });
+  document.getElementById('libBack').onclick = () => { tab = 'settings'; settingsSec = null; render(); window.scrollTo(0, 0); };
   const body = document.getElementById('libBody');
   if (libMode === 'ingredients') {
     body.innerHTML = `<div class="btn-grid"><button class="btn primary" id="newIng">+ New ingredient</button><button class="btn blue" id="usdaIng">🔎 Add from USDA</button></div>
@@ -1398,7 +1401,7 @@ function ingredientSheet(ing, onSaved) {
   };
 }
 
-function recipeSheet(rec) {
+function recipeSheet(rec, onSaved) {
   const r = rec ? structuredClone(rec) : { id: uid(), name: '', servings: 1, items: [] };
   const draw = () => {
     openSheet(`<div class="row between"><h2>${rec ? 'Edit' : 'New'} recipe</h2><button class="icon" id="rX">✕</button></div>
@@ -1431,7 +1434,7 @@ function recipeSheet(rec) {
     document.getElementById('rSave').onclick = () => {
       sync(); if (!r.name.trim()) return toast('Give the recipe a name');
       const idx = S.recipes.findIndex(x => x.id === r.id); if (idx >= 0) S.recipes[idx] = r; else S.recipes.push(r);
-      save(); closeSheetSilently(); render();
+      save(); closeSheetSilently(); render(); if (onSaved) onSaved(r);
     };
   };
   draw();
@@ -1508,6 +1511,7 @@ function applyAutoGoal() {
 }
 const SETTINGS_SECS = {
   account:  { label: 'Account', icon: '👤' },
+  library:  { label: 'Recipes & ingredients', icon: '🍲', sub: '' },
   macros:   { label: 'Macros', icon: '🥩', sub: 'Off' },
   goal:     { label: 'Calorie goal', icon: '🎯', sub: 'Body stats, maintenance, weekly budget' },
   fasting:  { label: 'Fasting', icon: '⏱️', sub: 'Schedule and streak' },
@@ -1521,6 +1525,7 @@ const SETTINGS_SECS = {
 function settingsMenuHTML() {
   const st = S.settings, c = calorieCalc(), th = THEMES[st.theme === 'auto' ? seasonNow() : st.theme] || THEMES.cocoa;
   const subs = {
+    library: `${S.recipes.length} recipe${S.recipes.length === 1 ? '' : 's'} · ${S.ingredients.filter(i => !i.common).length} ingredients`,
     macros: !st.trackMacros ? 'Off' : st.macroGoalsOn ? `P ${st.macroGoals.protein} · C ${st.macroGoals.carbs} · F ${st.macroGoals.fat} g` : 'Tracking, no goals',
     account: Cloud.signedIn() ? 'Signed in · syncing' : 'Optional · sign in to sync',
     goal: `${st.calorieGoal.toLocaleString()} kcal a day${st.autoGoal && c ? ' · auto' : ''}`,
@@ -1531,7 +1536,7 @@ function settingsMenuHTML() {
   };
   const row = k => `<button class="menu-row" data-sec-open="${k}"><span class="menu-ico">${SETTINGS_SECS[k].icon}</span><span class="grow"><span class="menu-label">${SETTINGS_SECS[k].label}</span><span class="menu-sub">${esc(subs[k] || SETTINGS_SECS[k].sub)}</span></span><svg class="menu-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`;
   const group = (title, keys) => `${title ? `<div class="menu-head">${title}</div>` : ''}<div class="card menu">${keys.map(row).join('')}</div>`;
-  return group('', ['account']) + group('Goals', ['goal', 'macros', 'fasting', 'meals']) + group('General', ['remind', 'look', 'units', 'ai']) + group('Data', ['data'])
+  return group('', ['account']) + group('My foods', ['library']) + group('Goals', ['goal', 'macros', 'fasting', 'meals']) + group('General', ['remind', 'look', 'units', 'ai']) + group('Data', ['data'])
     + `<p class="small center" style="color:var(--on-bg);opacity:.8;margin:6px 0 0">App version ${APP_VERSION}</p>`;
 }
 function goalCardHTML() {
@@ -1630,7 +1635,7 @@ function renderSettings() {
       <div class="btn-grid"><button class="btn" id="sExp">Export backup</button><button class="btn" id="sImpBtn">Import backup</button><input type="file" accept=".json,application/json,text/plain" id="sImp" class="visually-hidden"></div>
       <button class="btn danger" id="sWipe" style="margin-top:8px">Erase all data</button></div></section>`;
   view.querySelectorAll('section[data-sec]').forEach(el => { if (el.dataset.sec !== sec) el.classList.add('hidden'); });
-  view.querySelectorAll('[data-sec-open]').forEach(b => b.onclick = () => { settingsSec = b.dataset.secOpen; render(); window.scrollTo(0, 0); });
+  view.querySelectorAll('[data-sec-open]').forEach(b => b.onclick = () => { if (b.dataset.secOpen === 'library') { tab = 'library'; render(); window.scrollTo(0, 0); return; } settingsSec = b.dataset.secOpen; render(); window.scrollTo(0, 0); });
   if (sec) document.getElementById('secBack').onclick = () => { settingsSec = null; render(); window.scrollTo(0, 0); };
   bindGoalCard(); bindMacroSettings();
   const set = (k, v) => { st[k] = v; save(); };
