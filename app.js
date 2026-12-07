@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '39';
+const APP_VERSION = '40';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -576,7 +576,7 @@ function renderHome() {
         <button class="link" id="logDuringFast" style="margin-top:10px">+ Log food</button>
       </div>
       <div class="card small muted">Today: ${todayK} / ${st.calorieGoal} kcal${(() => { const p = currentPlan(); return p ? ` · Next meal planned ${fmtTime(p.end)} ${dayLabelFor(p.end)}` : ''; })()}</div>
-      <div class="center"><button class="link" id="recapBtn">📊 Weekly recap</button><br><button class="link" id="trophyBtn">🏆 Trophy case</button> · <button class="link" id="friendsBtn">👥 Friends</button></div>`;
+      <div class="center"><button class="link" id="recapBtn">📊 Weekly recap</button></div>`;
     const tick = () => {
       const el = document.getElementById('tElapsed'); if (!el) return;
       const e = Date.now() - f.start; el.textContent = fmtDur(e);
@@ -592,8 +592,6 @@ function renderHome() {
     document.getElementById('editStart').onclick = () => editTimeSheet('Fast start time', f.start, t => { f.start = Math.min(t, Date.now()); save(); render(); });
     document.getElementById('logDuringFast').onclick = () => openLogSheet(guessMeal());
     document.getElementById('recapBtn').onclick = () => openRecap(weekId(dayKey()));
-    document.getElementById('trophyBtn').onclick = () => goProgress('trophies');
-    document.getElementById('friendsBtn').onclick = () => goProgress('friends');
   } else {
     const last = lastFinishedFast();
     const pct = Math.min(1, todayK / st.calorieGoal);
@@ -623,7 +621,7 @@ function renderHome() {
         <div class="center" style="margin-top:6px"><button class="link" id="newRecipeBtn">＋ New recipe</button></div>
       </div>
       <button class="btn primary" id="startFast">🌙 Start ${st.fastHours}h fast</button>
-      <div class="center" style="margin-top:6px"><button class="link" id="startEarlier">Started earlier?</button> · <button class="link" id="recapBtn">Weekly recap</button><br><button class="link" id="trophyBtn">🏆 Trophy case</button> · <button class="link" id="friendsBtn">👥 Friends</button></div>`;
+      <div class="center" style="margin-top:6px"><button class="link" id="startEarlier">Started earlier?</button> · <button class="link" id="recapBtn">Weekly recap</button></div>`;
     if (last) { const tick = () => { const el = document.getElementById('tSince'); if (el) el.textContent = fmtDur(Date.now() - last.end, false); }; tick(); setTick(tick); } else setTick(null);
     view.querySelectorAll('.meal-btn').forEach(b => b.onclick = () => openLogSheet(b.dataset.meal, 'library'));
     document.getElementById('mineBtn').onclick = () => openLogSheet(guessMeal(), 'library');
@@ -633,8 +631,6 @@ function renderHome() {
     document.getElementById('scanBtn').onclick = () => openLogSheet(guessMeal(), 'scan');
     document.getElementById('startFast').onclick = () => startFast();
     document.getElementById('recapBtn').onclick = () => openRecap(weekId(dayKey()));
-    document.getElementById('trophyBtn').onclick = () => goProgress('trophies');
-    document.getElementById('friendsBtn').onclick = () => goProgress('friends');
     document.getElementById('startEarlier').onclick = () => editTimeSheet('When did your fast start?', Date.now(), t => startFast(Math.min(t, Date.now())));
   }
 }
