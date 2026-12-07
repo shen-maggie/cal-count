@@ -124,8 +124,7 @@ const Friends = (() => {
     const pend = (list, incoming) => list.map(({ id, p }) => `<div class="fr-row"><span class="fr-av" ${avStyle(p && p.name)}>${initial(p && p.name)}</span>
       <span class="grow"><span class="fr-name">${esc(p ? p.name : 'Someone')}</span><span class="fr-sub small muted">${incoming ? 'wants to be friends' : 'request sent, waiting'}</span></span>
       ${incoming ? `<button class="btn small primary" data-accept="${id}">Accept</button><button class="btn small" data-decline="${id}">Decline</button>` : `<button class="btn small" data-decline="${id}">Cancel</button>`}</div>`).join('');
-    return `<h2>👥 Friends</h2>
-      ${d.incoming.length ? `<div class="card fr-card"><h3>Friend requests</h3>${pend(d.incoming, true)}</div>` : ''}
+    return `${d.incoming.length ? `<div class="card fr-card"><h3>Friend requests</h3>${pend(d.incoming, true)}</div>` : ''}
       <div class="card fr-card"><h3>Leaderboard</h3>${boardHTML(d)}</div>
       <div class="card fr-card"><h3>Add a friend</h3>
         <p class="small muted" style="margin:0 0 8px">Ask for their friend code (it's on this screen in their app).</p>
@@ -140,52 +139,57 @@ const Friends = (() => {
   }
   function setupHTML() {
     const guess = (Cloud.email() || '').split('@')[0].replace(/[._\d]+/g, ' ').trim().split(' ')[0];
-    return `<h2>👥 Friends</h2>
+    return `<div class="card"><h2>👥 Friends</h2>
       <p>Add friends and race each other for the longest fasting streak.</p>
       <label>Your name (what friends see)</label><input id="frName" maxlength="30" value="${esc(guess ? guess[0].toUpperCase() + guess.slice(1) : '')}" autocomplete="nickname">
       <p class="small muted">Friends only see your name, streaks, weekly fasting hours and whether you're fasting right now.</p>
-      <button class="btn primary" id="frCreate" style="margin-top:6px">Get my friend code</button>`;
+      <button class="btn primary" id="frCreate" style="margin-top:6px">Get my friend code</button></div>`;
   }
   function signedOutHTML() {
-    return `<h2>👥 Friends</h2><p>Add friends and race each other for the longest fasting streak.</p>
+    return `<div class="card"><h2>👥 Friends</h2><p>Add friends and race each other for the longest fasting streak.</p>
       <p class="small muted">Friends need an account so your streaks can be shared. Sign in or create one under Settings → Account, then come back here.</p>
-      <button class="btn primary" id="frGoAcct">Go to Account</button>`;
+      <button class="btn primary" id="frGoAcct">Go to Account</button></div>`;
   }
 
-  let data = null;
-  async function open(code) {
+  let data = null, root = null;
+  const live = () => root && root.isConnected;
+  // Draws the Friends section into el (the Progress tab). Shows the last loaded list at once, then refreshes it.
+  async function open(el, code) {
+    root = el;
     if (code) pendingCode = String(code).toUpperCase().slice(0, 8);
     if (!Cloud.ready() || !Cloud.signedIn()) {
-      openSheet(signedOutHTML());
-      document.getElementById('frGoAcct').onclick = () => { closeSheet(); tab = 'settings'; settingsSec = 'account'; render(); window.scrollTo(0, 0); };
+      root.innerHTML = signedOutHTML();
+      document.getElementById('frGoAcct').onclick = () => { tab = 'settings'; settingsSec = 'account'; render(); window.scrollTo(0, 0); };
       return;
     }
-    openSheet(`<h2>👥 Friends</h2><p class="muted center" style="padding:30px 0">Loading…</p>`);
-    try { publish().catch(() => {}); data = await loadAll(); }
+    if (data && data.profile && data.profile.user_id === Cloud.userId()) draw();
+    else root.innerHTML = `<div class="card"><p class="muted center" style="padding:30px 0;margin:0">Loading friends…</p></div>`;
+    try { publish().catch(() => {}); const d = await loadAll(); if (root !== el || !live()) return; data = d; }
     catch (e) {
+      if (root !== el || !live()) return;
       const missing = e.status === 404 || /calcount_profiles|relation|schema cache/i.test(e.message);
-      sheetBody.innerHTML = `<h2>👥 Friends</h2><p>${missing ? 'Friends isn\'t switched on in the cloud database yet. Run <b>supabase/friends.sql</b> in Supabase → SQL Editor once, then try again.' : 'Couldn\'t load friends: ' + esc(e.message)}</p><button class="btn" id="frRetry">Try again</button>`;
-      document.getElementById('frRetry').onclick = () => open();
+      root.innerHTML = `<div class="card"><h2>👥 Friends</h2><p>${missing ? 'Friends isn\'t switched on in the cloud database yet. Run <b>supabase/friends.sql</b> in Supabase → SQL Editor once, then try again.' : 'Couldn\'t load friends: ' + esc(e.message)}</p><button class="btn" id="frRetry">Try again</button></div>`;
+      document.getElementById('frRetry').onclick = () => open(el);
       return;
     }
     draw();
   }
   function draw() {
     if (!data.profile) {
-      sheetBody.innerHTML = setupHTML();
+      root.innerHTML = setupHTML();
       document.getElementById('frCreate').onclick = e => act(e.target, async () => {
         const n = document.getElementById('frName').value.trim(); if (!n) throw new Error('Enter a name');
         await createProfile(n); data = await loadAll();
       });
       return;
     }
-    sheetBody.innerHTML = sheetHTML(data);
+    root.innerHTML = sheetHTML(data);
     const $ = id => document.getElementById(id);
-    sheetBody.querySelectorAll('#frMetric button').forEach(b => b.onclick = () => { metric = b.dataset.m; draw(); });
+    root.querySelectorAll('#frMetric button').forEach(b => b.onclick = () => { metric = b.dataset.m; draw(); });
     if ($('frManage')) $('frManage').onclick = () => { manage = !manage; draw(); };
-    sheetBody.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => act(b, async () => { await accept(b.dataset.accept); toast('Friend added!'); data = await loadAll(); }));
-    sheetBody.querySelectorAll('[data-decline]').forEach(b => b.onclick = () => act(b, async () => { await remove(b.dataset.decline); data = await loadAll(); }));
-    sheetBody.querySelectorAll('[data-remove]').forEach(b => b.onclick = async () => {
+    root.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => act(b, async () => { await accept(b.dataset.accept); toast('Friend added!'); data = await loadAll(); }));
+    root.querySelectorAll('[data-decline]').forEach(b => b.onclick = () => act(b, async () => { await remove(b.dataset.decline); data = await loadAll(); }));
+    root.querySelectorAll('[data-remove]').forEach(b => b.onclick = async () => {
       if ((await confirmDialog({ title: `Remove ${b.dataset.name}?`, body: 'You\'ll stop seeing each other\'s streaks. You can add them again with their code.', ok: 'Remove', danger: true })) !== true) return;
       act(b, async () => { await remove(b.dataset.remove); data = await loadAll(); });
     });
@@ -214,7 +218,7 @@ const Friends = (() => {
   async function act(btn, fn) {
     btn.disabled = true;
     try { await fn(); } catch (e) { toast(e.message); btn.disabled = false; return; }
-    if (!sheet.classList.contains('hidden')) draw();
+    if (live()) draw();
   }
 
   return { open, publish, changed, forget: () => { me = null; saveMe(); } };

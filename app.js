@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '38';
+const APP_VERSION = '39';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -213,11 +213,10 @@ function checkTrophies() {
     setTimeout(() => toast(`🏆 New trophy: ${t.icon} ${t.name}${fresh.length > 1 ? ` and ${fresh.length - 1} more` : ''}`), 900);
   }
 }
-function openTrophies() {
+function trophyHTML() {
   const t = trophyStats(), list = trophyList(t), got = list.filter(x => x.earned).length, u = S.settings.weightUnit;
   const rec = (icon, label, value, sub) => `<div class="rec"><div class="rec-ico">${icon}</div><div class="small muted">${label}</div><div class="rec-val">${value}</div><div class="small muted">${sub || '&nbsp;'}</div></div>`;
-  openSheet(`<div class="row between"><h2>🏆 Trophy case</h2><button class="icon" id="x">✕</button></div>
-    <h3 style="margin:4px 0 8px">Personal records</h3>
+  return `<div class="card"><h2>Personal records</h2>
     <div class="recs">
       ${rec('⏱️', 'Longest fast', t.longest ? fmtDur(t.longest.end - t.longest.start, false) : '—', t.longest ? `${fmtDay(dayKey(t.longest.end))}` : 'No fasts yet')}
       ${rec('🔥', 'Longest streak', `${t.bestStreak} day${t.bestStreak === 1 ? '' : 's'}`, t.bestStreakEnd ? `ended ${fmtDay(t.bestStreakEnd)}${t.current && t.current === t.bestStreak ? ' · current!' : ''}` : '')}
@@ -225,11 +224,10 @@ function openTrophies() {
       ${rec('📅', 'Best fasting week', t.bestWeek ? `${Math.round(t.bestWeek[1])}h` : '—', t.bestWeek ? `week of ${fmtDay(t.bestWeek[0])}` : '')}
       ${rec('📒', 'Longest logging run', `${t.loggedRun} day${t.loggedRun === 1 ? '' : 's'}`, `${t.daysLogged} days logged in all`)}
       ${rec('⚖️', 'Lowest weigh-in', t.lowest ? `${t.lowest.value} ${u}` : '—', t.lowest ? fmtDay(t.lowest.date) : '')}
-    </div>
-    <h3 style="margin:16px 0 8px">Badges <span class="small muted">${got} of ${list.length}</span></h3>
+    </div></div>
+    <div class="card"><h2>Badges <span class="small muted" style="font-weight:600">${got} of ${list.length}</span></h2>
     <div class="badges">${list.map(x => `<div class="badge ${x.earned ? 'got' : ''}"><div class="b-ico">${x.icon}</div><div class="b-name">${esc(x.name)}</div><div class="small muted">${esc(x.desc)}</div>
-      ${x.earned ? '' : `<div class="bar" style="height:6px;margin-top:6px"><div style="width:${Math.round(x.prog * 100)}%"></div></div><div class="small muted" style="margin-top:2px">${x.progLabel}</div>`}</div>`).join('')}</div>`);
-  document.getElementById('x').onclick = closeSheet;
+      ${x.earned ? '' : `<div class="bar" style="height:6px;margin-top:6px"><div style="width:${Math.round(x.prog * 100)}%"></div></div><div class="small muted" style="margin-top:2px">${x.progLabel}</div>`}</div>`).join('')}</div></div>`;
 }
 
 // ---------- Food logic ----------
@@ -366,7 +364,7 @@ function render() {
   checkTrophies();
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === (tab === 'library' ? 'settings' : tab)));
   if (tab !== 'calendar') calInPage = false;
-  const titles = { calendar: 'Calendar', home: activeFast() ? 'Fasting' : 'Eating window', food: 'Food log', weight: 'Weight', library: 'Ingredients & recipes', settings: 'Settings' };
+  const titles = { calendar: 'Progress', home: activeFast() ? 'Fasting' : 'Eating window', food: 'Food log', weight: 'Weight', library: 'Ingredients & recipes', settings: 'Settings' };
   document.getElementById('pageTitle').textContent = tab === 'settings' && settingsSec ? SETTINGS_SECS[settingsSec].label : titles[tab];
   ({ calendar: renderCalendar, home: renderHome, food: renderFood, weight: renderWeight, library: renderLibrary, settings: renderSettings })[tab]();
 }
@@ -458,10 +456,23 @@ function fastCalendarData() {
 let calInPage = false;
 const calRoot = () => calInPage ? view : sheetBody;
 function calShow(html) {
-  if (calInPage) { view.innerHTML = `<div class="card">${html}</div>`; return; }
+  if (calInPage) { view.innerHTML = progSegHTML() + `<div class="card">${html}</div>`; bindProgSeg(); return; }
   openSheet(`<div class="row between"><h2>Calendar</h2><button class="icon" id="x">✕</button></div>` + html);
 }
-function renderCalendar() { setTick(null); calInPage = true; openFastCalendar(calMonth, calMode); }
+// The Progress tab: calendar, friends and trophy case under one tab
+let progSec = 'calendar', pendingFriendCode = null;
+const PROG_SECS = { calendar: '📅 Calendar', friends: '👥 Friends', trophies: '🏆 Trophies' };
+const progSegHTML = () => `<div class="seg prog-seg">${Object.entries(PROG_SECS).map(([k, l]) => `<button data-prog="${k}" class="${k === progSec ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+function bindProgSeg() { view.querySelectorAll('[data-prog]').forEach(b => b.onclick = () => { progSec = b.dataset.prog; render(); }); }
+function goProgress(sec, code) { closeSheet(); tab = 'calendar'; progSec = sec; if (code) pendingFriendCode = code; render(); window.scrollTo(0, 0); }
+function renderCalendar() {
+  setTick(null);
+  if (progSec === 'calendar') { calInPage = true; openFastCalendar(calMonth, calMode); return; }
+  calInPage = false;
+  if (progSec === 'trophies') view.innerHTML = progSegHTML() + trophyHTML();
+  else { view.innerHTML = progSegHTML() + '<div id="frRoot"></div>'; Friends.open(document.getElementById('frRoot'), pendingFriendCode); pendingFriendCode = null; }
+  bindProgSeg();
+}
 function openFastCalendar(month, mode) {
   calMonth = month || calMonth || dayKey().slice(0, 7);
   if (mode) calMode = mode;
@@ -581,8 +592,8 @@ function renderHome() {
     document.getElementById('editStart').onclick = () => editTimeSheet('Fast start time', f.start, t => { f.start = Math.min(t, Date.now()); save(); render(); });
     document.getElementById('logDuringFast').onclick = () => openLogSheet(guessMeal());
     document.getElementById('recapBtn').onclick = () => openRecap(weekId(dayKey()));
-    document.getElementById('trophyBtn').onclick = openTrophies;
-    document.getElementById('friendsBtn').onclick = () => Friends.open();
+    document.getElementById('trophyBtn').onclick = () => goProgress('trophies');
+    document.getElementById('friendsBtn').onclick = () => goProgress('friends');
   } else {
     const last = lastFinishedFast();
     const pct = Math.min(1, todayK / st.calorieGoal);
@@ -622,8 +633,8 @@ function renderHome() {
     document.getElementById('scanBtn').onclick = () => openLogSheet(guessMeal(), 'scan');
     document.getElementById('startFast').onclick = () => startFast();
     document.getElementById('recapBtn').onclick = () => openRecap(weekId(dayKey()));
-    document.getElementById('trophyBtn').onclick = openTrophies;
-    document.getElementById('friendsBtn').onclick = () => Friends.open();
+    document.getElementById('trophyBtn').onclick = () => goProgress('trophies');
+    document.getElementById('friendsBtn').onclick = () => goProgress('friends');
     document.getElementById('startEarlier').onclick = () => editTimeSheet('When did your fast start?', Date.now(), t => startFast(Math.min(t, Date.now())));
   }
 }
@@ -1771,5 +1782,5 @@ if (params.get('action') === 'log') setTimeout(() => openLogSheet(guessMeal()), 
 if (params.get('action') === 'photo') setTimeout(() => openLogSheet(guessMeal(), 'photo'), 100);
 render();
 Cloud.handleEmailLink(); Cloud.syncNow().then(() => Friends.publish()).catch(() => {});
-if (params.get('friend')) { const code = params.get('friend'); history.replaceState(null, '', location.pathname); setTimeout(() => Friends.open(code), 300); }
+if (params.get('friend')) { const code = params.get('friend'); history.replaceState(null, '', location.pathname); setTimeout(() => goProgress('friends', code), 300); }
 setTimeout(() => { maybeShowRecap(); checkReminder(); }, 1500);
