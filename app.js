@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '37';
+const APP_VERSION = '38';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -377,6 +377,24 @@ const sheet = document.getElementById('sheet'), sheetBody = document.getElementB
 function openSheet(html) { sheetBody.innerHTML = html; sheet.classList.remove('hidden'); document.body.style.overflow = 'hidden'; }
 function closeSheet() { stopScanner(); sheet.classList.add('hidden'); document.body.style.overflow = ''; }
 sheet.querySelector('.sheet-backdrop').onclick = closeSheet;
+document.getElementById('sheetX').onclick = closeSheet;
+// Swipe the sheet down to close it (when it's scrolled to the top).
+(() => {
+  const panel = sheet.querySelector('.sheet-panel'); let y0 = null, dy = 0;
+  panel.addEventListener('touchstart', e => { y0 = panel.scrollTop <= 0 && !e.target.closest('input,textarea,select,video,.scan-box') ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  panel.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 0 && panel.scrollTop <= 0) { e.preventDefault(); panel.style.transition = 'none'; panel.style.transform = `translateY(${dy}px)`; }
+    else if (dy < 0) { y0 = null; panel.style.transform = ''; }
+  }, { passive: false });
+  panel.addEventListener('touchend', () => {
+    if (y0 === null) return; y0 = null;
+    panel.style.transition = 'transform .2s ease';
+    if (dy > 90) { panel.style.transform = 'translateY(100%)'; setTimeout(() => { closeSheet(); panel.style.transition = ''; panel.style.transform = ''; }, 180); }
+    else { panel.style.transform = ''; setTimeout(() => { panel.style.transition = ''; }, 200); }
+  });
+})();
 
 // Promise-based dialog on its own layer above any open sheet. Resolves true (ok), 'extra', or false (cancel).
 function confirmDialog({ title, body, ok = 'OK', cancel = 'Cancel', danger = false, extra = null }) {

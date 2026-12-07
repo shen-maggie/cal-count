@@ -284,3 +284,4 @@ input::-webkit-date-and-time-value { text-align: left; }
 .fr-code { font-family: var(--font-display); font-size: 34px; letter-spacing: 6px; font-weight: 700; padding: 6px 0; }
 .fr-code-in { text-transform: uppercase; letter-spacing: 2px; }
 .fr-code-in::placeholder { text-transform: none; letter-spacing: 0; }
+.sheet-x { position: sticky; top: -6px; float: right; z-index: 2; width: 34px; height: 34px; margin: -8px -4px 0 8px; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--card2); color: var(--ink); font-size: 22px; line-height: 1; padding: 0 0 2px; }
