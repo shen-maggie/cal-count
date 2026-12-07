@@ -150,5 +150,5 @@ const Cloud = (() => {
       };
     } else toast('Email confirmed! Now sign in from Settings → Account.');
   }
-  return { ready, handleEmailLink, signedIn: () => !!auth, syncNow, changed, signOut, cardHTML, bindCard };
+  return { ready, handleEmailLink, signedIn: () => !!auth, userId: () => auth && auth.user_id, email: () => auth && auth.email, api, token, syncNow, changed, signOut, cardHTML, bindCard };
 })();

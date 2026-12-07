@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '36';
+const APP_VERSION = '37';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -60,7 +60,7 @@ function load() {
   } catch { return structuredClone(DEFAULT_STATE); }
 }
 let S = load();
-function save() { S.meta.updatedAt = Date.now(); localStorage.setItem(STORE_KEY, JSON.stringify(S)); if (typeof Cloud !== 'undefined') Cloud.changed(); }
+function save() { S.meta.updatedAt = Date.now(); localStorage.setItem(STORE_KEY, JSON.stringify(S)); if (typeof Cloud !== 'undefined') Cloud.changed(); if (typeof Friends !== 'undefined') Friends.changed(); }
 
 // ---------- Color themes ----------
 const THEMES = {
@@ -547,7 +547,7 @@ function renderHome() {
         <button class="link" id="logDuringFast" style="margin-top:10px">+ Log food</button>
       </div>
       <div class="card small muted">Today: ${todayK} / ${st.calorieGoal} kcal${(() => { const p = currentPlan(); return p ? ` · Next meal planned ${fmtTime(p.end)} ${dayLabelFor(p.end)}` : ''; })()}</div>
-      <div class="center"><button class="link" id="recapBtn">📊 Weekly recap</button><br><button class="link" id="trophyBtn">🏆 Trophy case</button></div>`;
+      <div class="center"><button class="link" id="recapBtn">📊 Weekly recap</button><br><button class="link" id="trophyBtn">🏆 Trophy case</button> · <button class="link" id="friendsBtn">👥 Friends</button></div>`;
     const tick = () => {
       const el = document.getElementById('tElapsed'); if (!el) return;
       const e = Date.now() - f.start; el.textContent = fmtDur(e);
@@ -564,6 +564,7 @@ function renderHome() {
     document.getElementById('logDuringFast').onclick = () => openLogSheet(guessMeal());
     document.getElementById('recapBtn').onclick = () => openRecap(weekId(dayKey()));
     document.getElementById('trophyBtn').onclick = openTrophies;
+    document.getElementById('friendsBtn').onclick = () => Friends.open();
   } else {
     const last = lastFinishedFast();
     const pct = Math.min(1, todayK / st.calorieGoal);
@@ -593,7 +594,7 @@ function renderHome() {
         <div class="center" style="margin-top:6px"><button class="link" id="newRecipeBtn">＋ New recipe</button></div>
       </div>
       <button class="btn primary" id="startFast">🌙 Start ${st.fastHours}h fast</button>
-      <div class="center" style="margin-top:6px"><button class="link" id="startEarlier">Started earlier?</button> · <button class="link" id="recapBtn">Weekly recap</button><br><button class="link" id="trophyBtn">🏆 Trophy case</button></div>`;
+      <div class="center" style="margin-top:6px"><button class="link" id="startEarlier">Started earlier?</button> · <button class="link" id="recapBtn">Weekly recap</button><br><button class="link" id="trophyBtn">🏆 Trophy case</button> · <button class="link" id="friendsBtn">👥 Friends</button></div>`;
     if (last) { const tick = () => { const el = document.getElementById('tSince'); if (el) el.textContent = fmtDur(Date.now() - last.end, false); }; tick(); setTick(tick); } else setTick(null);
     view.querySelectorAll('.meal-btn').forEach(b => b.onclick = () => openLogSheet(b.dataset.meal, 'library'));
     document.getElementById('mineBtn').onclick = () => openLogSheet(guessMeal(), 'library');
@@ -604,6 +605,7 @@ function renderHome() {
     document.getElementById('startFast').onclick = () => startFast();
     document.getElementById('recapBtn').onclick = () => openRecap(weekId(dayKey()));
     document.getElementById('trophyBtn').onclick = openTrophies;
+    document.getElementById('friendsBtn').onclick = () => Friends.open();
     document.getElementById('startEarlier').onclick = () => editTimeSheet('When did your fast start?', Date.now(), t => startFast(Math.min(t, Date.now())));
   }
 }
@@ -1741,7 +1743,7 @@ async function checkReminder() {
   else if (go === 'extra') startFast(plan.start);
 }
 setInterval(checkReminder, 60 * 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); maybeShowRecap(); checkReminder(); Cloud.syncNow(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); maybeShowRecap(); checkReminder(); Cloud.syncNow().then(() => Friends.publish()).catch(() => {}); } });
 
 // ---------- Boot ----------
 applyTheme();
@@ -1750,5 +1752,6 @@ const params = new URLSearchParams(location.search);
 if (params.get('action') === 'log') setTimeout(() => openLogSheet(guessMeal()), 100);
 if (params.get('action') === 'photo') setTimeout(() => openLogSheet(guessMeal(), 'photo'), 100);
 render();
-Cloud.handleEmailLink(); Cloud.syncNow();
+Cloud.handleEmailLink(); Cloud.syncNow().then(() => Friends.publish()).catch(() => {});
+if (params.get('friend')) { const code = params.get('friend'); history.replaceState(null, '', location.pathname); setTimeout(() => Friends.open(code), 300); }
 setTimeout(() => { maybeShowRecap(); checkReminder(); }, 1500);

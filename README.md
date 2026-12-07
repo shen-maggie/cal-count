@@ -42,3 +42,7 @@ grant select, insert, update, delete on public.calcount_data to authenticated;
 4. Put the project URL and the anon (publishable) key from **Project Settings → API** into `CLOUD` at the top of `sync.js`.
 
 Signing in is optional. Each account stores one copy of the app data; the most recently changed copy wins.
+
+## Friends (optional)
+
+Friends lets signed-in people add each other by a 6-letter friend code and compete on fasting streaks and weekly fasting hours. To switch it on, open **SQL Editor** in Supabase and run everything in [`supabase/friends.sql`](supabase/friends.sql) once (it's safe to run again). Friends only see your display name, streaks, weekly fasting hours and whether you're fasting now. They never see your food or weight.
