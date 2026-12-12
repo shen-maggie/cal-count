@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '40';
+const APP_VERSION = '41';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -129,23 +129,26 @@ function goalDays() {
   return set;
 }
 const weekId = key => { const d = new Date(key + 'T12:00:00'); const day = (d.getDay() - S.settings.weekStart + 7) % 7; d.setDate(d.getDate() - day); return dayKey(d); }; // first day of the week
-function computeStreak(today = dayKey()) {
+// Streak freezes reset every Sunday: one per Sunday–Saturday week, whatever day the calendar starts on.
+const freezeWeek = key => { const d = new Date(key + 'T12:00:00'); d.setDate(d.getDate() - d.getDay()); return dayKey(d); };
+function computeStreak(today = dayKey(), usedWeeks = new Set()) {
   const hits = goalDays();
   if (!hits.size) return { streak: 0, frozen: [], todayDone: false };
   const first = [...hits].sort()[0];
   const todayDone = hits.has(today);
   let day = todayDone ? today : addDays(today, -1); // today still in progress doesn't break streak
-  let streak = 0, oldest = null; let frozen = []; const usedWeeks = new Set();
+  let streak = 0, oldest = null; let frozen = [];
   while (day >= first) {
     if (hits.has(day)) { if (day <= today) { streak++; oldest = day; } }
     else if (!plannedFast(day)) { /* scheduled no-fast day: doesn't count or break */ }
-    else if (S.settings.streakFreeze && !usedWeeks.has(weekId(day))) { usedWeeks.add(weekId(day)); frozen.push(day); }
+    else if (S.settings.streakFreeze && !usedWeeks.has(freezeWeek(day))) { usedWeeks.add(freezeWeek(day)); frozen.push(day); }
     else break;
     day = addDays(day, -1);
   }
   // A freeze only counts if it bridges to an earlier goal day
-  frozen = oldest ? frozen.filter(d => d > oldest) : [];
-  return { streak, frozen, todayDone };
+  const kept = oldest ? frozen.filter(d => d > oldest) : [];
+  frozen.filter(d => !kept.includes(d)).forEach(d => usedWeeks.delete(freezeWeek(d))); // unspent: give the week its freeze back
+  return { streak, frozen: kept, todayDone, oldest };
 }
 
 // ---------- Trophy case ----------
@@ -446,7 +449,14 @@ function fastCalendarData() {
   for (const f of S.fasts) { const k = dayKey(f.end || Date.now()); (byDay[k] ||= []).push(f); }
   // Freeze days that bridged a streak at some point, and the days in each streak run
   const frozen = new Set(), inStreak = new Set();
-  for (const d of goalDays()) { const r = computeStreak(d); r.frozen.forEach(x => frozen.add(x)); }
+  // Walk back one streak at a time so each freeze is counted once, the way the streak itself counted it
+  const goalSorted = [...goalDays()].sort();
+  const used = new Set(); // a week's freeze can only be spent once, across streaks too
+  for (let d = dayKey(), n = 0; goalSorted.length && d >= goalSorted[0] && n < 3000; n++) {
+    const r = computeStreak(d, used);
+    r.frozen.forEach(x => frozen.add(x));
+    d = addDays(r.oldest || d, -1);
+  }
   const goal = goalDays();
   for (const d of goal) inStreak.add(d);
   frozen.forEach(d => inStreak.add(d));
@@ -1630,7 +1640,7 @@ function renderSettings() {
       ${[0, 1, 2, 3, 4, 5, 6].map(i => (i + st.weekStart) % 7).map(d => { const sc = st.schedule[d]; return `<div class="row" style="padding:6px 0;border-bottom:1.5px dashed var(--line-soft)"><input type="checkbox" data-son="${d}" ${sc.on ? 'checked' : ''} style="width:auto;transform:scale(1.2)"><b style="width:40px">${DAY_NAMES[d]}</b><input type="time" data-seat="${d}" value="${sc.eat}" ${sc.on ? '' : 'disabled'} style="width:130px"><span class="small muted grow" style="text-align:right">${sc.on ? `fast starts ${parseHM(sc.eat) - st.fastHours * 60 < 0 ? DAY_NAMES[(d + 6) % 7] + ' ' : ''}${hm12(hmFromMin(parseHM(sc.eat) - st.fastHours * 60))}` : 'no fast'}</span></div>`; }).join('')}`}
     </div>
     <div class="card"><h2>Streak</h2>
-      <div class="switch"><span>Weekly streak freeze<br><span class="small muted">One missed day per week won't break your streak</span></span><input type="checkbox" id="sFreeze" ${st.streakFreeze ? 'checked' : ''}></div></div></section>
+      <div class="switch"><span>Weekly streak freeze<br><span class="small muted">One missed day a week won't break your streak. Resets every Sunday</span></span><input type="checkbox" id="sFreeze" ${st.streakFreeze ? 'checked' : ''}></div></div></section>
     <section data-sec="remind"><div class="card"><h2>Reminders</h2>
       <div class="switch"><span>Fast reminders</span><input type="checkbox" id="sRem" ${st.reminders ? 'checked' : ''}></div>
       <p class="small muted">Notifications: <b>${notifState}</b>${standalone ? '' : ' · On iPhone, add this app to your Home Screen first (Share → Add to Home Screen), then enable here.'}</p>
