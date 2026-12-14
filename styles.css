@@ -288,3 +288,4 @@ input::-webkit-date-and-time-value { text-align: left; }
 /* Keep scrolled content from showing under the iPhone status bar */
 body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--safe-t); background: var(--bg); z-index: 40; pointer-events: none; }
 .sheet-panel:has(#x) .sheet-x { display: none; }
+.mem-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--card2); margin-bottom: 6px; font-size: 15px; }

@@ -3,7 +3,7 @@
 
 // ---------- Storage ----------
 const STORE_KEY = 'calcount_v1';
-const APP_VERSION = '41';
+const APP_VERSION = '42';
 const MEALS = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
@@ -39,6 +39,7 @@ const DEFAULT_STATE = {
     geminiModel: 'gemini-3.1-flash-lite',
     apiKey: '',                 // Anthropic key
     aiModel: 'claude-opus-5-5',
+    aiMemory: [],               // facts the AI should always assume, e.g. "gray dining hall plates are 8 in wide"
   },
   fasts: [],        // {id, start, end|null, goalH}
   foods: [],        // {id, ts, date, meal, name, kcal, protein, carbs, fat, source}
@@ -55,6 +56,7 @@ function load() {
     const s = { ...structuredClone(DEFAULT_STATE), ...raw };
     s.settings = { ...DEFAULT_STATE.settings, ...raw.settings, meals: { ...DEFAULT_STATE.settings.meals, ...(raw.settings || {}).meals } };
     s.meta = { ...DEFAULT_STATE.meta, ...raw.meta };
+    if (!Array.isArray(s.settings.aiMemory)) s.settings.aiMemory = [];
     if (!Array.isArray(s.settings.schedule) || s.settings.schedule.length !== 7) s.settings.schedule = Array.from({ length: 7 }, () => ({ on: true, eat: s.settings.eatStart || '12:00' }));
     return s;
   } catch { return structuredClone(DEFAULT_STATE); }
@@ -963,6 +965,7 @@ function drawPhoto(el, state) {
     <input type="file" accept="image/*" multiple id="photoIn" class="visually-hidden">
     <label>Notes (optional, improves accuracy)</label>
     <textarea id="hint" rows="2" placeholder="e.g. plate is 10 in wide; chicken ~150 g; ate 2 servings">${esc(P.hint || '')}</textarea>
+    <div id="memLine" class="small muted" style="margin-top:6px"></div>
     <button class="btn primary" id="estBtn" style="margin-top:12px">Estimate calories</button>
     <div id="aiOut"></div>`;
   let target = 'before';
@@ -987,7 +990,15 @@ function drawPhoto(el, state) {
   };
   document.getElementById('camIn').onchange = onPick;
   document.getElementById('photoIn').onchange = onPick;
-  document.getElementById('hint').oninput = e => P.hint = e.target.value;
+  const drawMem = () => {
+    const m = S.settings.aiMemory, h = (P.hint || '').trim(), saved = m.includes(h);
+    document.getElementById('memLine').innerHTML = `${m.length ? `🧠 AI remembers ${m.length} thing${m.length > 1 ? 's' : ''} <button class="link small" id="memEdit">see / edit</button>` : '🧠 Save notes you repeat (like plate size) so you don\'t retype them.'}
+      ${h && !saved ? `<div><button class="link small" id="memAdd">＋ Remember “${esc(h.length > 40 ? h.slice(0, 40) + '…' : h)}” for every photo</button></div>` : ''}`;
+    const e1 = document.getElementById('memEdit'); if (e1) e1.onclick = () => { closeSheet(); tab = 'settings'; settingsSec = 'ai'; render(); setTimeout(() => document.getElementById('memCard')?.scrollIntoView(), 50); };
+    const e2 = document.getElementById('memAdd'); if (e2) e2.onclick = () => { S.settings.aiMemory.push(h); save(); P.hint = ''; document.getElementById('hint').value = ''; toast('Saved. The AI will assume this every time.'); drawMem(); };
+  };
+  document.getElementById('hint').oninput = e => { P.hint = e.target.value; drawMem(); };
+  drawMem();
   document.getElementById('phLeft').onchange = e => { P.leftovers = e.target.checked; document.getElementById('phAfter').classList.toggle('hidden', !P.leftovers); drawSet('before'); drawSet('after'); upd(); };
   drawSet('before'); drawSet('after'); upd();
   document.getElementById('estBtn').onclick = async () => {
@@ -1031,12 +1042,17 @@ const FOOD_SCHEMA = {
   },
 };
 
+// Standing facts the user saved so they don't have to repeat them (Settings → AI → AI memory)
+function memoryPrompt() {
+  const m = (S.settings.aiMemory || []).map(x => x.trim()).filter(Boolean);
+  return m.length ? `The user saved these facts for you to always assume, unless the notes for this meal say otherwise: ${m.map(x => `"${x}"`).join('; ')}. Use them when they apply (for example, measure portions against a plate they describe) and ignore any that don't apply to this ${'photo'}. ` : '';
+}
 function foodPrompt(hint, nBefore = 1, nAfter = 0) {
   const many = nBefore > 1 ? `You get ${nBefore} photos of the same meal from different angles. Combine them into one estimate and don't count anything twice. ` : '';
   const after = nAfter ? `The photos labeled BEFORE show the meal before eating, and the ${nAfter > 1 ? 'photos' : 'photo'} labeled AFTER show the leftovers. Estimate only what was actually eaten (before minus leftovers): portions, kcal and macros are for the eaten amount, and each portion says roughly what fraction was eaten. ` : '';
   return `Identify each food in ${nBefore + nAfter > 1 ? 'these photos' : 'this photo'} and estimate its portion size and nutrition. ` + many + after +
     `If a photo shows a Nutrition Facts label or a package's nutrition panel, read the numbers from the label exactly instead of estimating: use the product name if visible, log one serving as printed unless the user's notes say how much was eaten (for example "2 servings", "half the bag" or "40 g"), put the serving size in portion, and set confidence to high when the label is legible. ` +
-    (hint.trim() ? `The user gave these notes, which you should trust over visual estimates: "${hint.trim()}". ` : `No measurements were given, so estimate portions from visual cues such as plate and utensil size. `) +
+    memoryPrompt() + (hint.trim() ? `The user gave these notes, which you should trust over visual estimates: "${hint.trim()}". ` : `No notes were given for this meal, so estimate portions from visual cues such as plate and utensil size${memoryPrompt() ? ' and the saved facts above' : ''}. `) +
     `Be realistic about hidden calories (oil, butter, sauces, dressings). In notes, say in one short sentence what most affects accuracy, or that the numbers came from a label.`;
 }
 const estimateFood = (b64, hint, prompt) => S.settings.aiProvider === 'claude' ? estimateClaude(b64, hint, prompt) : estimateGemini(b64, hint, prompt);
@@ -1664,6 +1680,10 @@ function renderSettings() {
       <p class="small muted">Free key at aistudio.google.com (no card needed). Kept on this device (and in your account if you sign in) and sent only to Google. Free-tier photos may be used by Google to improve its products.</p>
       <label>Model</label><input id="sGModel" value="${esc(st.geminiModel)}" autocomplete="off" autocapitalize="off">
       <p class="small muted">If this model is retired, the app switches to a current Flash model automatically.</p>`}</div>
+    <div class="card" id="memCard"><h2>🧠 AI memory</h2>
+      <p class="small muted" style="margin-top:0">Facts the AI assumes on every photo, so you don't have to repeat them. A note on a single photo overrides these.</p>
+      ${st.aiMemory.map((m, i) => `<div class="mem-row"><span class="grow">${esc(m)}</span><button class="icon" data-mem-del="${i}" aria-label="Forget">✕</button></div>`).join('') || '<p class="small muted">Nothing saved yet.</p>'}
+      <div class="row" style="gap:8px;margin-top:8px"><input id="memNew" class="grow" placeholder="e.g. my bowls hold 2 cups" maxlength="200"><button class="btn small primary" id="memNewBtn">Add</button></div></div>
     <div class="card"><h2>USDA food search</h2>
       <label style="margin-top:0">USDA API key (optional)</label><input type="password" id="sUsda" value="${esc(st.usdaKey)}" placeholder="Uses a shared demo key if empty" autocomplete="off">
       <p class="small muted">The shared key allows about 30 searches an hour. For more, get a free key instantly at api.data.gov/signup (just an email).</p></div></section>
@@ -1694,6 +1714,8 @@ function renderSettings() {
   bind('sKey', e => set('apiKey', e.target.value.trim()));
   bind('sModel', e => set('aiModel', e.target.value));
   bind('sUsda', e => set('usdaKey', e.target.value.trim()));
+  view.querySelectorAll('[data-mem-del]').forEach(b => b.onclick = () => { st.aiMemory.splice(+b.dataset.memDel, 1); save(); render(); });
+  document.getElementById('memNewBtn').onclick = () => { const v = document.getElementById('memNew').value.trim(); if (!v) return; st.aiMemory.push(v); save(); render(); };
   bind('sGKey', e => set('geminiKey', e.target.value.trim()));
   bind('sGModel', e => set('geminiModel', e.target.value.trim() || 'gemini-3.1-flash-lite'));
   view.querySelectorAll('[data-meal]').forEach(c => c.onchange = () => {
